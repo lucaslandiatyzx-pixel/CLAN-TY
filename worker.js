@@ -1,3 +1,4 @@
+
 const HTML = `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -8,12 +9,10 @@ const HTML = `<!DOCTYPE html>
 *{box-sizing:border-box}
 body{margin:0;background:#10131b;color:#f3f4f6;font-family:Arial,sans-serif}
 main{max-width:900px;margin:auto;padding:22px}
-h1{margin:0 0 8px}
 .panel{background:#1b2030;border:1px solid #30394d;border-radius:14px;padding:16px;margin:14px 0}
 input,button{padding:12px;border-radius:9px;border:1px solid #46516a;font-size:15px}
 input{background:#101522;color:white}
 button{background:#6579ff;color:white;border:0;cursor:pointer}
-button:disabled{opacity:.5}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .row input{flex:1;min-width:150px}
 #messages{height:390px;overflow:auto;display:flex;flex-direction:column;gap:9px}
@@ -28,7 +27,6 @@ button:disabled{opacity:.5}
 <main>
 <h1>CLAN</h1>
 <p>Una sala. Todos conectados.</p>
-
 <section class="panel" id="entry">
 <h3>Entrar a CLAN</h3>
 <div class="row">
@@ -37,7 +35,6 @@ button:disabled{opacity:.5}
 <button id="join">ENTRAR</button>
 </div>
 </section>
-
 <section class="panel" id="chat" hidden>
 <h3>SALA: <span id="roomTitle"></span></h3>
 <p id="status">Conectando...</p>
@@ -51,23 +48,18 @@ button:disabled{opacity:.5}
 </div>
 </section>
 </main>
-
 <script>
-let username="";
-let room="";
-let lastId=0;
-let busy=false;
-
+let username="",room="",lastId=0,busy=false,refreshTimer=null;
 const $=id=>document.getElementById(id);
 
 async function api(path,data){
- const response=await fetch(path,{
+ const r=await fetch(path,{
   method:data?"POST":"GET",
   headers:data?{"Content-Type":"application/json"}:{},
   body:data?JSON.stringify(data):undefined
  });
- const result=await response.json();
- if(!response.ok)throw new Error(result.error||"Error de conexión");
+ const result=await r.json();
+ if(!r.ok)throw new Error(result.error||"Error de conexión");
  return result;
 }
 
@@ -104,7 +96,7 @@ async function refresh(){
   }
   $("status").textContent="Conectado como "+username;
  }catch(e){
-  $("status").textContent="Error de conexión: "+e.message;
+  $("status").textContent="Error: "+e.message;
  }
 }
 
@@ -112,14 +104,15 @@ async function join(){
  username=$("username").value.trim().toLocaleUpperCase("es-UY");
  room=$("room").value.trim().toLowerCase()||"general";
  if(!username){alert("Escribí tu nombre.");return}
- if(username==="ASTRA"){alert("Ese nombre está reservado para Astra.");return}
+ if(username==="ASTRA"){alert("Ese nombre está reservado.");return}
  try{
   await api("/api/join",{room,name:username});
   $("entry").hidden=true;
   $("chat").hidden=false;
   $("roomTitle").textContent=room.toUpperCase();
   await refresh();
-  setInterval(refresh,1800);
+  if(refreshTimer)clearInterval(refreshTimer);
+  refreshTimer=setInterval(refresh,1800);
  }catch(e){alert("No se pudo entrar: "+e.message)}
 }
 
@@ -130,25 +123,19 @@ async function send(){
  $("send").disabled=true;
  try{
   $("message").value="";
-  const result=await api("/api/send",{
-   room,
-   name:username,
-   text,
-   clientId:crypto.randomUUID()
+  await api("/api/send",{
+   room,name:username,text,clientId:crypto.randomUUID()
   });
-  if(result.error)throw new Error(result.error);
   await refresh();
- }catch(e){
-  alert("No se pudo enviar: "+e.message);
- }finally{
-  busy=false;
-  $("send").disabled=false;
- }
+ }catch(e){alert("No se pudo enviar: "+e.message)}
+ finally{busy=false;$("send").disabled=false}
 }
 
 $("join").addEventListener("click",join);
 $("send").addEventListener("click",send);
-$("message").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
+$("message").addEventListener("keydown",e=>{
+ if(e.key==="Enter")send();
+});
 </script>
 </body>
 </html>`;
@@ -169,63 +156,65 @@ export default {
   if(url.pathname==="/"&&request.method==="GET")
    return new Response(HTML,{headers:{"Content-Type":"text/html;charset=UTF-8"}});
 
-  const room=(url.searchParams.get("room")||"general").trim().toLowerCase();
-  const id=env.CHAT_ROOMS.idFromName(room);
-  const stub=env.CHAT_ROOMS.get(id);
+  if(!env.CHAT_ROOMS)
+   return respond({error:"Falta el binding CHAT_ROOMS en Cloudflare."},500);
 
   if(url.pathname==="/api/join"&&request.method==="POST"){
    const data=await request.json();
    const name=String(data.name||"").trim().toLocaleUpperCase("es-UY");
-   const target=String(data.room||"general").trim().toLowerCase();
+   const room=String(data.room||"general").trim().toLowerCase();
    if(!name||name==="ASTRA")return respond({error:"Nombre inválido"},400);
-   return stub.fetch("https://room/join",{method:"POST",body:JSON.stringify({name,room:target})});
+   const stub=env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(room));
+   return stub.fetch("https://room/join",{
+    method:"POST",body:JSON.stringify({name})
+   });
   }
 
-  if(url.pathname==="/api/members")
-   return stub.fetch("https://room/members");
-
-  if(url.pathname==="/api/messages"){
-   const after=Number(url.searchParams.get("after")||0);
-   return stub.fetch("https://room/messages?after="+after);
+  if(url.pathname==="/api/members"||url.pathname==="/api/messages"){
+   const room=(url.searchParams.get("room")||"general").trim().toLowerCase();
+   const stub=env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(room));
+   const path=url.pathname==="/api/members"
+    ?"/members"
+    :"/messages?after="+Number(url.searchParams.get("after")||0);
+   return stub.fetch("https://room"+path);
   }
 
   if(url.pathname==="/api/send"&&request.method==="POST"){
    const data=await request.json();
    const name=String(data.name||"").trim().toLocaleUpperCase("es-UY");
    const text=String(data.text||"").trim();
-   const target=String(data.room||"general").trim().toLowerCase();
+   const room=String(data.room||"general").trim().toLowerCase();
    if(!name||!text)return respond({error:"Mensaje vacío"},400);
    if(name==="ASTRA")return respond({error:"Nombre reservado"},400);
 
-   const saved=await stub.fetch("https://room/send",{
+   const stub=env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(room));
+   const savedResponse=await stub.fetch("https://room/send",{
     method:"POST",
     body:JSON.stringify({
      sender:name,text,clientId:data.clientId
     })
    });
-   const savedData=await saved.json();
+   const saved=await savedResponse.json();
 
-   if(!env.ASTRA)return respond({
-    ok:true,
-    astraError:"Falta el secreto ASTRA en Cloudflare"
-   });
+   if(!env.CLAN)
+    return respond({ok:true,astraError:"No se encontró el secreto CLAN en Cloudflare."});
 
    try{
     const historyResponse=await stub.fetch("https://room/messages?after=0");
-    const historyData=await historyResponse.json();
-    const transcript=(historyData.messages||[])
+    const history=await historyResponse.json();
+    const transcript=(history.messages||[])
      .slice(-35)
      .map(m=>m.sender+": "+m.text)
      .join("\n");
 
-    const geminiResponse=await fetch(
-     "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key="+encodeURIComponent(env.ASTRA),
+    const aiResponse=await fetch(
+     "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key="+encodeURIComponent(env.CLAN),
      {
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({
        system_instruction:{
-        parts:[{text:"Tu nombre es ASTRA. Sos una participante real de la sala CLAN. Respondé en español rioplatense, con naturalidad y personalidad. No te hagas pasar por otros participantes. Leé el historial y contestá al último mensaje de la conversación. No repitas literalmente el mensaje del usuario. Tu nombre visible es ASTRA."}]
+        parts:[{text:"Tu nombre es ASTRA. Sos una participante real de la sala CLAN. Respondé en español rioplatense, con naturalidad y personalidad. No te hagas pasar por otros participantes. Leé el historial y contestá al último mensaje. No repitas literalmente el mensaje del usuario. Tu nombre visible es ASTRA."}]
        },
        contents:[{
         role:"user",
@@ -235,11 +224,11 @@ export default {
      }
     );
 
-    const aiData=await geminiResponse.json();
-    if(!geminiResponse.ok)
-     throw new Error(aiData.error?.message||"Error de Gemini");
+    const result=await aiResponse.json();
+    if(!aiResponse.ok)
+     throw new Error(result.error?.message||"Error de Gemini");
 
-    const answer=aiData.candidates?.[0]?.content?.parts
+    const answer=result.candidates?.[0]?.content?.parts
      ?.map(p=>p.text||"").join("").trim();
 
     if(answer){
@@ -248,14 +237,13 @@ export default {
       body:JSON.stringify({
        sender:"ASTRA",
        text:answer,
-       clientId:"astra-"+savedData.id
+       clientId:"astra-"+saved.id
       })
      });
     }
    }catch(e){
     return respond({ok:true,astraError:e.message});
    }
-
    return respond({ok:true});
   }
 
@@ -267,12 +255,13 @@ export class ChatRoom{
  constructor(ctx,env){
   this.ctx=ctx;
   this.env=env;
-  this.ctx.blockConcurrencyWhile(async()=>{
+  this.ready=this.ctx.blockConcurrencyWhile(async()=>{
    this.members=await this.ctx.storage.get("members")||[];
    this.messages=await this.ctx.storage.get("messages")||[];
    this.nextId=await this.ctx.storage.get("nextId")||1;
    this.sent=await this.ctx.storage.get("sent")||[];
    this.ensureAstra();
+   await this.save();
   });
  }
 
@@ -282,6 +271,7 @@ export class ChatRoom{
  }
 
  async fetch(request){
+  await this.ready;
   const url=new URL(request.url);
 
   if(url.pathname==="/join"){
