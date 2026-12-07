@@ -11,6 +11,7 @@ export default {
       });
     }
 
+    
     return new Response("CLAN - Astra Bridge", {
       headers: { "Content-Type": "text/plain" }
     });
