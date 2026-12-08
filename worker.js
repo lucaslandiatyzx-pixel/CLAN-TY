@@ -119,6 +119,8 @@ export default {
    }
    const room=clean(url.searchParams.get("room"),80);
    if(!room)return json({error:"Falta el código de sala."},400);
+   const allowed=["/api/room-info","/api/join","/api/members","/api/messages","/api/send","/api/ping"];
+   if(!allowed.includes(url.pathname))return json({error:"Ruta no encontrada."},404);
    const id=env.CHAT_ROOMS.idFromName(room);
    return env.CHAT_ROOMS.get(id).fetch(request);
   }
@@ -222,7 +224,7 @@ export class ChatRoom {
    let data;try{data=await request.json()}catch(e){return json({error:"Configuración inválida."},400)}
    const title=clean(data.title,70),universe=clean(data.universe,70),description=clean(data.description,4000);
    if(!title||!universe||!description)return json({error:"Completá nombre, universo y concepto de la sala."},400);
-   const config={id:crypto.randomUUID().replaceAll("-","").slice(0,12),title,universe,description,rules:clean(data.rules,5000),astraRole:clean(data.astraRole,3000),visibility:data.visibility==="private"?"private":"public",characterRequired:data.characterRequired!==false,maxPlayers:Math.max(2,Math.min(100,Number(data.maxPlayers)||20)),createdAt:Date.now()};
+   const config={id:crypto.randomUUID().replaceAll("-",""),title,universe,description,rules:clean(data.rules,5000),astraRole:clean(data.astraRole,3000),visibility:data.visibility==="private"?"private":"public",characterRequired:data.characterRequired!==false,maxPlayers:Math.max(2,Math.min(100,Number(data.maxPlayers)||20)),createdAt:Date.now()};
    const rooms=await this.ctx.storage.get("rooms")||[];rooms.push(config);await this.ctx.storage.put("rooms",rooms.slice(-500));
    const target=this.env.CHAT_ROOMS.get(this.env.CHAT_ROOMS.idFromName(config.id));
    await target.fetch(new Request("https://internal/api/configure",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(config)}));
