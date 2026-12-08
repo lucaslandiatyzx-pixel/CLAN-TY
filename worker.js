@@ -163,53 +163,65 @@ async function send(){
 
 async function exportConversation(){
  try{
+  $("error").textContent="";
+  $("status").textContent="Preparando la exportación...";
   const data=await api("/api/messages");
   const messages=data.messages||[];
-  const roomTitle="CLAN - "+room;
+  const safeRoom=room.replace(/[^a-z0-9_-]/gi,"_").slice(0,60)||"sala";
+  const exportedAt=new Date().toISOString();
   const json={
    app:"CLAN — Astra Roleplay",
+   formatVersion:1,
    room:room,
-   exportedAt:new Date().toISOString(),
+   exportedAt,
    messageCount:messages.length,
-   messages:messages
+   messages
   };
-  const jsonBlob=new Blob([JSON.stringify(json,null,2)],{type:"application/json;charset=utf-8"});
-  const jsonUrl=URL.createObjectURL(jsonBlob);
-  const jsonLink=document.createElement("a");
-  jsonLink.href=jsonUrl;
-  jsonLink.download="CLAN-"+room+"-conversacion.json";
-  document.body.appendChild(jsonLink);
-  jsonLink.click();
-  jsonLink.remove();
-  URL.revokeObjectURL(jsonUrl);
-
-  const esc=value=>String(value==null?"":value).replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
-  const entries=messages.map(msg=>{
-   let html="<article><h3>"+esc(msg.name)+"</h3><time>"+esc(new Date(msg.time||Date.now()).toLocaleString())+"</time><p>"+esc(msg.text||"").replace(/\\n/g,"<br>")+"</p>";
-   const media=[];
-   if(msg.image)media.push(msg.image);
-   if(Array.isArray(msg.images))media.push(...msg.images);
-   if(Array.isArray(msg.attachments))media.push(...msg.attachments.map(a=>typeof a==="string"?a:(a.dataUrl||a.data||a.url||"")));
-   for(const src of media){
-    if(typeof src==="string"&&(/^(data:image\\/|https?:\\/\\/)/i).test(src)){
-     html+="<img src=\""+esc(src)+"\" alt=\"Imagen adjunta\">";
-    }
-   }
-   return html+"</article>";
+  const download=(blob,filename)=>{
+   const url=URL.createObjectURL(blob);
+   const link=document.createElement("a");
+   link.href=url;
+   link.download=filename;
+   document.body.appendChild(link);
+   link.click();
+   link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
+  download(
+   new Blob([JSON.stringify(json,null,2)],{type:"application/json;charset=utf-8"}),
+   "CLAN-"+safeRoom+"-conversacion.json"
+  );
+  const escapeHTML=value=>String(value==null?"":value).replace(/[&<>"']/g,ch=>({
+   "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[ch]));
+  const getMedia=msg=>{
+   const values=[];
+   if(msg.image)values.push(msg.image);
+   if(Array.isArray(msg.images))values.push(...msg.images);
+   if(Array.isArray(msg.attachments))values.push(...msg.attachments);
+   return values.map(item=>{
+    if(typeof item==="string")return item;
+    if(item&&typeof item==="object")return item.dataUrl||item.data||item.url||"";
+    return "";
+   }).filter(src=>typeof src==="string"&&/^(data:image\\/|https?:\\/\\/)/i.test(src));
+  };
+  const articles=messages.map(msg=>{
+   const media=getMedia(msg).map(src=>"<img src=\\""+escapeHTML(src)+"\\" alt=\\"Imagen adjunta\\">").join("\\n");
+   const date=msg.time?new Date(msg.time):null;
+   const dateText=date&&!Number.isNaN(date.getTime())?date.toLocaleString("es-UY"):"Fecha no disponible";
+   return "<article><header><strong>"+escapeHTML(msg.name||"Participante")+
+    "</strong><time>"+escapeHTML(dateText)+"</time></header><p>"+
+    escapeHTML(msg.text||"")+"</p>"+media+"</article>";
   }).join("\\n");
-  const page="<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>"+esc(roomTitle)+"</title><style>body{font:16px Arial,sans-serif;max-width:900px;margin:30px auto;padding:0 16px;background:#10131c;color:#f1f3fa}article{background:#252d40;border-radius:12px;padding:14px;margin:12px 0}h3{color:#b8c7ff;margin:0 0 6px}time{color:#9ca8c4;font-size:12px}p{white-space:pre-wrap;overflow-wrap:anywhere}img{display:block;max-width:100%;height:auto;margin-top:10px;border-radius:8px}</style></head><body><h1>"+esc(roomTitle)+"</h1><p>Exportado: "+esc(new Date().toLocaleString())+" · "+messages.length+" mensajes</p>"+entries+"</body></html>";
-  const htmlBlob=new Blob([page],{type:"text/html;charset=utf-8"});
-  const htmlUrl=URL.createObjectURL(htmlBlob);
-  const htmlLink=document.createElement("a");
-  htmlLink.href=htmlUrl;
-  htmlLink.download="CLAN-"+room+"-conversacion.html";
-  document.body.appendChild(htmlLink);
-  htmlLink.click();
-  htmlLink.remove();
-  URL.revokeObjectURL(htmlUrl);
-  $("status").textContent="Exportación descargada: JSON y HTML.";
+  const html="<!doctype html><html lang=\\"es\\"><head><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\"><title>CLAN — "+
+   escapeHTML(room)+"</title><style>body{font:16px/1.5 system-ui,Arial;max-width:920px;margin:32px auto;padding:0 16px;background:#10131c;color:#f1f3fa}h1{overflow-wrap:anywhere}article{background:#252d40;border:1px solid #3b4660;border-radius:12px;padding:14px;margin:14px 0;overflow-wrap:anywhere}article header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#c8d3f2}time{font-size:12px;color:#9ca8c4}p{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;margin:12px 0;border-radius:8px}</style></head><body><h1>CLAN — "+
+   escapeHTML(room)+"</h1><p>Exportado: "+escapeHTML(new Date(exportedAt).toLocaleString("es-UY"))+" · "+messages.length+" mensajes</p>"+
+   articles+"</body></html>";
+  download(new Blob([html],{type:"text/html;charset=utf-8"}),"CLAN-"+safeRoom+"-conversacion.html");
+  $("status").textContent="Exportación lista: se descargaron el JSON y el HTML con las imágenes disponibles.";
  }catch(e){
-  $("error").textContent="No se pudo exportar: "+e.message;
+  $("error").textContent="No se pudo exportar: "+(e.message||String(e));
+  $("status").textContent="Falló la exportación.";
  }
 }
 
