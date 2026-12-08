@@ -173,15 +173,37 @@ export class ChatRoom {
  }
  async callGemini(contents,system,maxOutputTokens=1400){
   if(!this.env.CLAN)throw new Error("No está configurada la variable secreta CLAN con la API key de Gemini.");
-  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key="+encodeURIComponent(this.env.CLAN),{
-   method:"POST",headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({system_instruction:{parts:[{text:system}]},contents,generationConfig:{temperature:0.9,maxOutputTokens}})
-  });
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error?.message||"Gemini respondió con HTTP "+response.status);
-  const text=data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("").trim();
-  if(!text)throw new Error("Gemini no devolvió una respuesta de texto.");
-  return text;
+  const endpoint="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key="+encodeURIComponent(this.env.CLAN);
+  const body=JSON.stringify({system_instruction:{parts:[{text:system}]},contents,generationConfig:{temperature:0.9,maxOutputTokens}});
+  let lastError;
+  for(let attempt=0;attempt<3;attempt++){
+   try{
+    const response=await fetch(endpoint,{
+     method:"POST",headers:{"Content-Type":"application/json"},body
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok){
+     const message=data.error?.message||"Gemini respondió con HTTP "+response.status;
+     const retryable=[429,500,502,503,504].includes(response.status);
+     if(retryable&&attempt<2){
+      lastError=new Error(message);
+      await new Promise(resolve=>setTimeout(resolve,700*Math.pow(2,attempt)));
+      continue;
+     }
+     throw new Error(message);
+    }
+    const text=data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("").trim();
+    if(!text)throw new Error("Gemini no devolvió una respuesta de texto.");
+    return text;
+   }catch(e){
+    lastError=e;
+    const message=String(e?.message||e);
+    const retryable=/fetch failed|network|timeout|temporar|overload|UNAVAILABLE|ECONNRESET/i.test(message);
+    if(!retryable||attempt>=2)throw e;
+    await new Promise(resolve=>setTimeout(resolve,700*Math.pow(2,attempt)));
+   }
+  }
+  throw lastError||new Error("No se pudo obtener respuesta de Gemini.");
  }
  async compactMemory(){
   const messages=await this.ctx.storage.get("messages")||[];
@@ -253,7 +275,7 @@ export class ChatRoom {
     await this.compactMemory();
     return json({ok:true});
    }catch(e){
-    return json({ok:true,warning:"El mensaje quedó guardado, pero ASTRA no pudo responder: "+e.message});
+    return json({ok:false,error:"Tu mensaje quedó guardado, pero ASTRA no pudo responder: "+e.message},502);
    }
   }
   return json({error:"Ruta no encontrada."},404);
