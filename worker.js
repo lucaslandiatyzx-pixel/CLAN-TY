@@ -253,13 +253,14 @@ export class ChatRoom {
    if(config?.maxPlayers&&existing.filter(m=>m.player!=="ASTRA").length>=config.maxPlayers&&!oldMember)return json({error:"La sala alcanzó su límite de participantes."},409);
    const token=crypto.randomUUID()+crypto.randomUUID();
    const sessions=await this.ctx.storage.get("sessions")||{};
-   sessions[token]={player,character,description,avatar,createdAt:Date.now()};
+   sessions[token]={player,character,description,createdAt:Date.now()};
    await this.ctx.storage.put("sessions",sessions);
    const members=await this.ctx.storage.get("members")||[];
    const old=members.find(m=>m.player.toLowerCase()===player.toLowerCase());
-   if(old){old.player=player;old.character=character;old.description=description;old.avatar=avatar;old.lastSeen=Date.now();}
-   else members.push({player,character,description,avatar,lastSeen:Date.now()});
+   if(old){old.player=player;old.character=character;old.description=description;old.lastSeen=Date.now();}
+   else members.push({player,character,description,lastSeen:Date.now()});
    await this.ctx.storage.put("members",members);
+   if(avatar)await this.ctx.storage.put("avatar:"+player.toLowerCase(),avatar);
    return json({ok:true,token});
   }
   const session=await this.auth(request);
@@ -273,7 +274,11 @@ export class ChatRoom {
    await this.ctx.storage.put("members",members);
    return json({ok:true});
   }
-  if(path==="/api/members")return json({members:await this.ctx.storage.get("members")||[]});
+  if(path==="/api/members"){
+    const members=await this.ctx.storage.get("members")||[];
+    const withAvatars=await Promise.all(members.map(async m=>({...m,avatar:await this.ctx.storage.get("avatar:"+m.player.toLowerCase())||""})));
+    return json({members:withAvatars});
+   }
   if(path==="/api/messages"){
    const messages=await this.ctx.storage.get("messages")||[];
    return json({messages,total:messages.length,memory:await this.ctx.storage.get("storyMemory")||""});
