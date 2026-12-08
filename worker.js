@@ -25,7 +25,7 @@ button{font:inherit;border:0;border-radius:10px;padding:11px 15px;background:lin
 <main>
 <section id="homeView">
  <div class="hero"><h2>Tu próximo universo empieza acá.</h2><p>Explorá salas de rol, descubrí historias creadas por la comunidad o construí tu propio mundo con ASTRA como narradora y directora.</p></div>
- <div class="toolbar"><input id="searchRooms" placeholder="Buscar salas…" oninput="renderRooms()"><select id="filterRooms" style="max-width:180px" onchange="renderRooms()"><option value="all">Todos los universos</option><option value="open">Salas públicas</option></select><button id="openCreateButton" type="button" onclick="showCreate()">＋ CREAR SALA</button></div>
+ <div class="toolbar"><input id="searchRooms" placeholder="Buscar salas…" oninput="renderRooms()"><select id="filterRooms" style="max-width:180px" onchange="renderRooms()"><option value="all">Todos los universos</option><option value="open">Salas públicas</option></select><button id="openCreateButton" type="button" onclick="document.getElementById('homeView').classList.add('hidden');document.getElementById('createView').classList.remove('hidden')">＋ CREAR SALA</button></div>
  <div class="row mobile" style="margin-bottom:15px"><input id="roomInput" class="grow" placeholder="Código de invitación"><button class="secondary" onclick="enterByCode()">ENTRAR CON CÓDIGO</button></div>
  <h3>Salas disponibles</h3><div id="roomList"></div><p id="emptyRooms" class="muted hidden">Todavía no hay salas públicas. ¡Podés crear la primera!</p><div id="homeError"></div>
 </section>
