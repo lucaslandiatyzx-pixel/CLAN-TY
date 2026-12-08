@@ -25,7 +25,7 @@ button{font:inherit;border:0;border-radius:10px;padding:11px 15px;background:lin
 <main>
 <section id="homeView">
  <div class="hero"><h2>Tu próximo universo empieza acá.</h2><p>Explorá salas de rol, descubrí historias creadas por la comunidad o construí tu propio mundo con ASTRA como narradora y directora.</p></div>
- <div class="toolbar"><input id="searchRooms" placeholder="Buscar salas…" oninput="renderRooms()"><select id="filterRooms" style="max-width:180px" onchange="renderRooms()"><option value="all">Todos los universos</option><option value="open">Salas públicas</option></select><button id="openCreateButton" type="button">＋ CREAR SALA</button></div>
+ <div class="toolbar"><input id="searchRooms" placeholder="Buscar salas…" oninput="renderRooms()"><select id="filterRooms" style="max-width:180px" onchange="renderRooms()"><option value="all">Todos los universos</option><option value="open">Salas públicas</option></select><button id="openCreateButton" type="button" onclick="showCreate()">＋ CREAR SALA</button></div>
  <div class="row mobile" style="margin-bottom:15px"><input id="roomInput" class="grow" placeholder="Código de invitación"><button class="secondary" onclick="enterByCode()">ENTRAR CON CÓDIGO</button></div>
  <h3>Salas disponibles</h3><div id="roomList"></div><p id="emptyRooms" class="muted hidden">Todavía no hay salas públicas. ¡Podés crear la primera!</p><div id="homeError"></div>
 </section>
@@ -84,7 +84,7 @@ async function refresh(){if(!token)return;try{const [m,msg]=await Promise.all([r
 async function sendMessage(){const text=$("message").value.trim();if(!text||sending)return;sending=true;$("sendButton").disabled=true;try{await request("/api/send",{text},room);$("message").value="";await refresh()}catch(e){err("error",e.message)}finally{sending=false;$("sendButton").disabled=false}}
 async function copyInvite(){const u=new URL(location.href);u.searchParams.set("room",room);try{await navigator.clipboard.writeText(u.href);$("status").textContent="Invitación copiada."}catch(e){prompt("Copiá el enlace:",u.href)}}
 async function exportChat(){try{const d=await request("/api/messages",null,room);const blob=new Blob([JSON.stringify({app:"MULTIVERSE",room,exportedAt:new Date().toISOString(),messages:d.messages},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="MULTIVERSE-"+room+"-conversacion.json";a.click();URL.revokeObjectURL(a.href)}catch(e){err("error","No se pudo exportar: "+e.message)}}
-$("openCreateButton").addEventListener("click",showCreate);
+// El botón abre el formulario mediante onclick en el HTML.
 $("submitCreateButton").addEventListener("click",createRoom);
 $("cancelCreateButton").addEventListener("click",goHome);
 (async()=>{const code=new URLSearchParams(location.search).get("room");if(code){room=code;try{roomConfig=await request("/api/room-info",null,room);const saved=localStorage.getItem("multiverse:"+room);if(saved){const x=JSON.parse(saved);token=x.token||"";player=x.player||"";character=x.character||"";if(token){await request("/api/ping",null,room);await enterChat();return}}await openRoom(room)}catch(e){err("homeError",e.message);view("homeView")}}await loadRooms()})();
